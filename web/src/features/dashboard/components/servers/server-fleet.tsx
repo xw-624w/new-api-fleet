@@ -190,6 +190,24 @@ export function ServerFleet() {
           ? h.idle_shared
           : h.idle_unassigned
 
+  // 最高应用利用率：所有在跑的应用里，单卡利用率最高的那个
+  const topApp = useMemo(() => {
+    const list = appsQuery.data ?? []
+    let best: { name: string; host: string; perCard: number } | null = null
+    for (const a of list) {
+      const cards = Math.max(1, a.gpu_count || 1)
+      const perCard = Math.min(100, (a.gpu_util || 0) / cards)
+      if (!best || perCard > best.perCard) {
+        best = {
+          name: a.display_name || a.name,
+          host: a.host,
+          perCard,
+        }
+      }
+    }
+    return best
+  }, [appsQuery.data])
+
   const wasted = hosts
     .filter((h) => idleOf(h) > 0)
     .sort((a, b) => idleOf(b) - idleOf(a))
@@ -352,30 +370,14 @@ export function ServerFleet() {
         />
         <StatTile
           icon={Zap}
-          label={(() => {
-            const h = s?.covered_hours_today ?? 0
-            // 选了 7/29 天但数据还没攒够时，如实显示实际覆盖时长，不冒充整个区间
-            if (rangeDays > 1 && h > 0 && h < rangeDays * 24 - 2) {
-              return t('Average GPUs over {{hours}}h', {
-                hours: Math.round(h),
-              })
-            }
-            return rangeDays === 1
-              ? t('Average GPUs running today')
-              : t('Average GPUs over {{days}} days', { days: rangeDays })
-          })()}
+          label='最高应用利用率'
           value={
-            (s?.covered_hours_today ?? 0) > 0.05
-              ? `${((s?.gpu_hours_today ?? 0) / (s?.covered_hours_today ?? 1)).toFixed(1)} ${t('GPUs')}`
-              : t('Collecting')
+            topApp ? `${Math.round(topApp.perCard)}%` : t('Collecting')
           }
           hint={
-            (s?.covered_hours_today ?? 0) > 0.05
-              ? t('{{hours}} card-hours over {{covered}}h', {
-                  hours: (s?.gpu_hours_today ?? 0).toFixed(1),
-                  covered: (s?.covered_hours_today ?? 0).toFixed(0),
-                })
-              : t('not enough samples yet')
+            topApp
+              ? `${topApp.name} @${topApp.host}`
+              : '区间内没有应用数据'
           }
         />
       </div>
